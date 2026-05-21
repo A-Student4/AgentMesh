@@ -1,0 +1,94 @@
+# docker-compose.yml
+# Defines all infrastructure services. One command (docker-compose up -d) starts everything.
+
+services:
+
+  postgres:
+    # pgvector/pgvector:pg16 is a custom Postgres 16 image that pre-installs the vector extension.
+    # Using plain postgres:16 would require manually installing the extension from source.
+    image: pgvector/pgvector:pg16
+
+    environment:
+      # The superuser password for the default 'postgres' user inside the container.
+      POSTGRES_PASSWORD: agentmesh123
+      # Creates this database automatically on first startup.
+      POSTGRES_DB: agentmesh
+
+    ports:
+      # Maps host port 5432 → container port 5432 so Python code on the host can connect.
+      - "5432:5432"
+
+    volumes:
+      # Named volume: Docker manages this directory on the host disk.
+      # Without it, all DB data is wiped every time the container is removed.
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      # pg_isready exits 0 when Postgres accepts connections. Other services can depend_on this.
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      # Run the check every 5 seconds.
+      interval: 5s
+      # If the check takes longer than 5 seconds, count it as failed.
+      timeout: 5s
+      # Retry up to 5 times before marking the container as unhealthy.
+      retries: 5
+
+  neo4j:
+    # Official Neo4j 5.x image. Provides the graph database + browser UI.
+    image: neo4j:5
+
+    environment:
+      # Sets both the username and password in one variable (format: user/password).
+      NEO4J_AUTH: neo4j/agentmesh123
+
+    ports:
+      # 7474 is the HTTP browser UI — open localhost:7474 to visualise the graph.
+      - "7474:7474"
+      # 7687 is the Bolt binary protocol used by the Python neo4j driver.
+      - "7687:7687"
+
+    volumes:
+      # Persists graph data so nodes and relationships survive restarts.
+      - neo4j_data:/data
+
+    healthcheck:
+      # cypher-shell runs a minimal Cypher query; exits 0 only when Neo4j is fully ready.
+      test: ["CMD", "cypher-shell", "-u", "neo4j", "-p", "agentmesh123", "RETURN 1"]
+      interval: 10s
+      # Neo4j takes longer to boot than Postgres, so timeout and retries are higher.
+      timeout: 10s
+      retries: 10
+
+  redis:
+    # Alpine variant is ~7 MB versus ~100 MB for the full image — no difference in features for us.
+    image: redis:7-alpine
+
+    ports:
+      # Standard Redis port. Python redis client connects here.
+      - "6379:6379"
+
+    healthcheck:
+      # redis-cli ping responds PONG when the server is ready.
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  ollama:
+    # Official Ollama image. Runs a local HTTP inference server on port 11434.
+    image: ollama/ollama
+
+    ports:
+      # Python ollama client sends HTTP POST requests to this port.
+      - "11434:11434"
+
+    volumes:
+      # Stores downloaded model weights (multi-GB). Without this, every restart re-downloads.
+      - ollama_data:/root/.ollama
+
+# Named volumes must be declared here so Docker creates and manages them.
+# Declaring them here (not inline) means they persist even after docker-compose down.
+volumes:
+  postgres_data:
+  neo4j_data:
+  ollama_data:
