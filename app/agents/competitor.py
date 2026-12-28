@@ -6,6 +6,7 @@
 #   - No cloud API cost, no network latency for this step.
 #   - Reserve Gemini 2.5 Pro for synthesis, where multi-source reasoning demands it.
 
+import asyncio
 import os
 import ollama                         # Python client for the local Ollama HTTP server
 from tavily import TavilyClient
@@ -19,7 +20,9 @@ class CompetitorAgent(BaseAgent):
 
         client = TavilyClient(api_key=os.getenv("TAVILY_API_KEY"))
 
-        response = client.search(
+        # Blocking SDK call, so it runs in a worker thread (keeps the event loop free).
+        response = await asyncio.to_thread(
+            client.search,
             query=f"{self.company} competitors alternatives market",
             max_results=6   # 6 results is enough to identify 3-5 real competitors
         )
@@ -33,9 +36,11 @@ class CompetitorAgent(BaseAgent):
             for r in results if r.get("content")
         ])
 
-        # ollama.chat() makes a synchronous HTTP POST to localhost:11434.
+        # ollama.chat() makes a synchronous HTTP POST to localhost:11434 and is the
+        # slowest single call in the system, so it must not hold the event loop.
         # model="llama3.2": the ~2GB 3B-parameter model pulled in the Ollama setup step.
-        llm_resp = ollama.chat(
+        llm_resp = await asyncio.to_thread(
+            ollama.chat,
             model="llama3.2",
             messages=[{
                 "role": "user",

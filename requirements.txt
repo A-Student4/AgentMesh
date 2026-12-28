@@ -1,15 +1,16 @@
-# requirements.txt — pinned versions prevent "worked on my machine" breaks
+# requirements.txt — pinned versions prevent "worked on my machine" breaks.
+# This exact set is installed and tested in CI (see .github/workflows/ci.yml).
 
-fastapi==0.111.0       # Web framework: defines routes, validates request/response bodies via Pydantic
-uvicorn==0.29.0        # ASGI server that actually runs FastAPI; supports async natively
-asyncpg==0.29.0        # Non-blocking Postgres driver; yields control during I/O so other agents can run
+fastapi==0.169.1       # Web framework: defines routes, validates request/response bodies via Pydantic
+uvicorn==0.58.0        # ASGI server that actually runs FastAPI; supports async natively
+asyncpg==0.30.0        # Non-blocking Postgres driver; yields control during I/O so other agents can run
 neo4j==5.20.0          # Official Neo4j driver; speaks Bolt protocol, handles sessions and Cypher
 redis[asyncio]==5.0.4  # Async Redis client; [asyncio] extra adds await support for all operations
-httpx==0.27.0          # Async HTTP client used internally by several SDKs
+httpx==0.27.2          # Async HTTP client used internally by several SDKs
 tavily-python==0.3.3   # Search API built for AI agents; returns clean extracted text, not raw HTML
 google-generativeai==0.7.2  # Gemini SDK: embeddings via text-embedding-004, generation via Gemini 2.5 Pro
 ollama==0.2.1          # Python wrapper around the local Ollama HTTP server; exposes ollama.chat()
 pgvector==0.2.5        # Registers the vector type with asyncpg so Python lists become DB vectors
 python-dotenv==1.0.1   # Loads .env file into os.environ so os.getenv() works for all secrets
-pydantic==2.7.1        # Data validation library; FastAPI uses it for request/response models
-mcp==1.0.0             # Model Context Protocol SDK; exposes AgentMesh as a tool server for Claude
+pydantic==2.14.4       # Data validation library; FastAPI uses it for request/response models
+mcp==1.30.0            # Model Context Protocol SDK; exposes AgentMesh as a tool server for Claude

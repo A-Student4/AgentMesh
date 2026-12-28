@@ -16,11 +16,7 @@ from app.core.connections import (
     create_neo4j_driver,
     create_redis
 )
-from app.agents.news import NewsAgent
-from app.agents.tech import TechAgent
-from app.agents.competitor import CompetitorAgent
-from app.agents.synthesis import SynthesisAgent
-from app.core.cache import get_cached, cache_result
+from app.orchestrator import run_research
 
 # Create the MCP server instance with a unique name.
 # The name is how it appears in Claude's tool list.
@@ -60,28 +56,12 @@ async def call_tool(name: str, arguments: dict):
     # call_tool() is invoked when Claude decides to use one of the listed tools.
     # `name` is the tool name string; `arguments` is the dict Claude constructed.
     if name == "research_company":
-        company = arguments["company_name"]
+        # Same orchestration as the FastAPI endpoint: app/orchestrator.py.
+        result = await run_research(pool, driver, redis, arguments["company_name"])
 
-        # Check cache first — same logic as the FastAPI endpoint.
-        cached = await get_cached(redis, company)
-        if cached:
-            # TextContent wraps the response string in the MCP response format.
-            # Claude receives this as the tool result and can reference it in its reply.
-            return [TextContent(type="text", text=json.dumps(cached, indent=2))]
-
-        # Run the three research agents in parallel, then synthesis sequentially.
-        # Identical pattern to the FastAPI orchestrator — extracted logic is shared.
-        await asyncio.gather(
-            NewsAgent(pool, driver, company).run(),
-            TechAgent(pool, driver, company).run(),
-            CompetitorAgent(pool, driver, company).run()
-        )
-        briefing = await SynthesisAgent(pool, driver, company).run()
-        await cache_result(redis, company, briefing)
-
-        # Return the briefing as a pretty-printed JSON string.
+        # TextContent wraps the response string in the MCP response format.
         # indent=2 makes it readable in Claude's tool-result display.
-        return [TextContent(type="text", text=json.dumps(briefing, indent=2))]
+        return [TextContent(type="text", text=json.dumps(result["data"], indent=2))]
 
 
 async def main():

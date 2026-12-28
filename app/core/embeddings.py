@@ -2,6 +2,7 @@
 # Converts text into numerical vectors using Gemini text-embedding-004.
 # Vectors are stored in Postgres and used to find semantically similar chunks at query time.
 
+import asyncio
 import os
 import google.generativeai as genai   # Gemini SDK; used for both embeddings and generation
 from dotenv import load_dotenv
@@ -20,7 +21,11 @@ async def embed_text(text: str) -> list[float]:
     # in edge cases but is safe enough for research text.
     text = text[:8000]
 
-    result = genai.embed_content(
+    # genai.embed_content is a blocking HTTP call. Calling it directly inside an
+    # async function freezes the event loop until it returns, so no other agent can
+    # make progress. asyncio.to_thread runs it in a worker thread and lets us await it.
+    result = await asyncio.to_thread(
+        genai.embed_content,
         model="models/text-embedding-004",  # current best Gemini embedding model
         content=text,
         task_type="RETRIEVAL_DOCUMENT"
@@ -38,7 +43,8 @@ async def embed_query(text: str) -> list[float]:
     # Queries are shorter than documents so the truncation limit is tighter.
     text = text[:2000]
 
-    result = genai.embed_content(
+    result = await asyncio.to_thread(
+        genai.embed_content,
         model="models/text-embedding-004",
         content=text,
         task_type="RETRIEVAL_QUERY"

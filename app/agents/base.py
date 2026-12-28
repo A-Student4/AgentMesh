@@ -3,9 +3,13 @@
 # Holds shared state (DB connections, company name) and shared behaviour (store chunks, merge node).
 # Avoids copy-pasting these methods into four separate agent files.
 
+import asyncio
 from abc import ABC, abstractmethod  # ABC = Abstract Base Class machinery from Python standard lib
 import asyncpg                       # type hint for the connection pool parameter
 from app.core.embeddings import embed_text  # used in store_chunks to generate vectors
+
+# Maximum number of embedding requests in flight at once per agent.
+EMBED_CONCURRENCY = 4
 
 
 class BaseAgent(ABC):
@@ -39,31 +43,41 @@ class BaseAgent(ABC):
             )
 
     async def store_chunks(self, texts: list[str], agent_name: str):
-        # Guard: if texts is an empty list, don't bother acquiring a DB connection.
+        # Skip blank strings and very short snippets — they produce low-quality embeddings
+        # and waste Gemini API quota. 20 chars is roughly 3-4 words minimum.
+        texts = [t for t in texts if t and len(t.strip()) >= 20]
+
+        # Guard: nothing worth storing, so don't call the API or touch the database.
         if not texts:
             return
 
-        # acquire() borrows one connection from the pool.
-        # `async with` returns it automatically when the block exits (even on exception).
-        async with self.pool.acquire() as conn:
-            for text in texts:
-                # Skip blank strings and very short snippets — they produce low-quality embeddings
-                # and waste Gemini API quota. 20 chars is roughly 3-4 words minimum.
-                if not text or len(text.strip()) < 20:
-                    continue
+        # Embed all chunks at the same time instead of one after another.
+        # The semaphore caps how many requests are in flight, so a large batch
+        # cannot trip the embedding API's rate limit.
+        limit = asyncio.Semaphore(EMBED_CONCURRENCY)
 
+        async def embed(text: str) -> list[float]:
+            async with limit:
                 # Truncate to 4000 chars before embedding.
                 # Each chunk is a standalone piece of information; truncating here is fine
                 # because embed_text also has its own 8000-char limit as a safety net.
-                embedding = await embed_text(text[:4000])
+                return await embed_text(text[:4000])
 
-                # Parameterised INSERT — $1..$4 are positional placeholders for asyncpg.
-                # asyncpg encodes the embedding list as a Postgres vector type because we
-                # called register_vector when creating the pool in connections.py.
-                await conn.execute(
-                    "INSERT INTO research_chunks(company,agent,content,embedding) VALUES($1,$2,$3,$4)",
-                    self.company,   # $1
-                    agent_name,     # $2 — "news", "tech", or "competitor"
-                    text,           # $3 — raw text stored alongside the embedding for retrieval
-                    embedding       # $4 — list of 768 floats, stored as vector column
-                )
+        embeddings = await asyncio.gather(*[embed(t) for t in texts])
+
+        # acquire() borrows one connection from the pool, and only once the embeddings
+        # are ready, so the connection is not held idle during the API calls.
+        # `async with` returns it automatically when the block exits (even on exception).
+        async with self.pool.acquire() as conn:
+            # Parameterised INSERT — $1..$4 are positional placeholders for asyncpg.
+            # executemany sends every row in one round trip. asyncpg encodes each
+            # embedding list as a Postgres vector type because we called
+            # register_vector when creating the pool in connections.py.
+            await conn.executemany(
+                "INSERT INTO research_chunks(company,agent,content,embedding) VALUES($1,$2,$3,$4)",
+                [
+                    # company, agent ("news"/"tech"/"competitor"), raw text, 768-float vector
+                    (self.company, agent_name, text, embedding)
+                    for text, embedding in zip(texts, embeddings)
+                ],
+            )

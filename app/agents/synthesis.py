@@ -7,6 +7,7 @@
 # Graph RAG:   traverse entity graph → get company-specific context → vector search
 #              within that scoped subspace → richer, more relevant context for LLM.
 
+import asyncio
 import os, json
 import google.generativeai as genai
 from app.agents.base import BaseAgent
@@ -21,10 +22,12 @@ class SynthesisAgent(BaseAgent):
         print(f"[Synthesis] Synthesising {self.company}")
 
         # Step 1: Walk the Neo4j graph to get all entity nodes linked to this company.
-        graph_ctx = await self._get_graph_context()
-
         # Step 2: Semantic search over pgvector, scoped to this company only.
-        chunks = await self._retrieve_chunks()
+        # The two reads are independent, so they run at the same time.
+        graph_ctx, chunks = await asyncio.gather(
+            self._get_graph_context(),
+            self._retrieve_chunks(),
+        )
 
         # Step 3: Feed both into Gemini 2.5 Pro and return the JSON briefing.
         return await self._generate(graph_ctx, chunks)
@@ -102,7 +105,10 @@ Use only provided data. confidence 0-1 reflects data completeness."""
         # Multi-source reasoning across graph + vector data justifies the higher API cost.
         model = genai.GenerativeModel("gemini-2.5-pro-latest")
 
-        response = model.generate_content(
+        # generate_content blocks for several seconds; run it off the event loop so
+        # other requests (health checks, cached lookups) are still served meanwhile.
+        response = await asyncio.to_thread(
+            model.generate_content,
             prompt,
             generation_config=genai.GenerationConfig(
                 temperature=0.1,                        # low temperature = factual, consistent output

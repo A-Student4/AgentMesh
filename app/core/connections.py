@@ -66,6 +66,17 @@ async def init_neo4j(driver):
         # "RETURN 1" is the simplest valid Cypher query.
         # It does nothing useful but proves the connection works end-to-end.
         await session.run("RETURN 1")
+
+        # Uniqueness constraints. The three research agents run at the same time and
+        # each one MERGEs the same Company node. MERGE on its own is not atomic across
+        # concurrent transactions, so without a constraint two agents can both decide
+        # the node is missing and create a duplicate. A constraint makes Neo4j take a
+        # lock on the key, which closes that race (and also gives an index for MATCH).
+        for label, key in (("Company", "name"), ("Article", "url"), ("TechSource", "url")):
+            await session.run(
+                f"CREATE CONSTRAINT {label.lower()}_{key} IF NOT EXISTS "
+                f"FOR (n:{label}) REQUIRE n.{key} IS UNIQUE"
+            )
     print("Neo4j ready")
 
 

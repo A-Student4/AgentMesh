@@ -2,6 +2,8 @@
 
 Multi-agent company intelligence system. Given a company name, deploys parallel research agents across news, technology, and competitive landscape, builds a Neo4j knowledge graph of entity relationships, stores research embeddings in pgvector, and synthesises an executive briefing via Graph RAG. Exposed as an MCP server consumable by any Claude-based workflow.
 
+![CI](https://github.com/A-Student4/AgentMesh/actions/workflows/ci.yml/badge.svg)
+
 ## What it produces
 
 ```json
@@ -45,9 +47,9 @@ POST /research
 
 ## Key design decisions
 
-**Neo4j for the knowledge graph** — multi-hop relationship traversal is O(1) per hop in a graph database versus O(n×m) JOIN chains in SQL. When the synthesis agent queries all entities connected to a company, Neo4j follows pointers rather than scanning tables.
+**Neo4j for the knowledge graph** — Neo4j stores each relationship as a direct pointer between nodes (index-free adjacency), so the cost of a hop depends on how many relationships that node has, not on the size of the whole dataset. The same multi-hop query in SQL is a chain of JOINs, each needing an index lookup or a scan. When the synthesis agent asks for everything connected to a company, Neo4j follows pointers from one node.
 
-**asyncio.gather for parallel agents** — all three research agents are I/O-bound, spending almost all execution time waiting for network responses (Tavily, Gemini embedding API, Ollama). gather fires all three concurrently on a single thread. Total wall-clock time equals the slowest agent, not the sum — roughly 3x faster than sequential execution.
+**asyncio.gather for parallel agents** — all three research agents are I/O-bound, spending almost all execution time waiting for network responses (Tavily, Gemini embedding API, Ollama). gather overlaps the waiting, so wall-clock time is close to the slowest agent rather than the sum. The Tavily, Ollama and Gemini SDKs are synchronous, so each call is handed to a worker thread with `asyncio.to_thread`; called directly they would block the event loop and gather would do nothing (see [Measured concurrency](#measured-concurrency)).
 
 **Ollama for competitor analysis** — competitive analysis is bounded structured reasoning that a local 3B model handles reliably. Using Gemini 2.5 Pro here costs 10x more for no meaningful quality improvement. Frontier model reserved for synthesis where complex multi-source reasoning justifies the cost.
 
@@ -56,6 +58,33 @@ POST /research
 **Graph RAG synthesis** — the synthesis agent first traverses Neo4j to get all entity nodes connected to the company (articles, tech sources, competitor analysis), then performs a pgvector semantic search scoped to that company. Combining graph traversal for entity context with vector search for semantic relevance reduces retrieval noise compared to pure vector search — the pattern from Microsoft's GraphRAG paper.
 
 **MCP server** — exposes AgentMesh as a tool callable by any Claude-based workflow. The research_company tool is natively consumable by Claude Desktop or any agentic platform using MCP.
+
+## Measured concurrency
+
+The first version of this project awaited nothing that actually yielded: every SDK call inside the agents was a blocking call made straight from a coroutine. `asyncio.gather` therefore ran the agents one after another, and the event loop was frozen for the whole request. The benchmark below showed it (speed-up 1.00x), and the fix was to move each blocking call to a worker thread, send the tech agent's two searches together, and embed chunks concurrently behind a semaphore of 4.
+
+`python -m benchmarks.bench_orchestration` runs the real agent code against in-memory fakes whose calls block for a fixed time (search 1.0 s, advanced search 2.5 s, one embedding 0.2 s, local LLM 6.0 s). Median of 5 rounds, simulated seconds:
+
+| Research stage (3 agents) | Before (`fd60958`) | After |
+| --- | --- | --- |
+| News agent alone | 4.11 | 2.92 |
+| Tech agent alone | 4.01 | 1.62 |
+| Competitor agent alone | 7.41 | 7.21 |
+| All three, one after another | 15.53 | 11.75 |
+| All three, `asyncio.gather` | 15.53 | **7.22** |
+
+That is a 2.15x shorter research stage (15.53 s to 7.22 s), and it now costs the same as the slowest single agent. The ceiling is the local LLM call: no amount of orchestration makes the stage faster than its slowest agent, so the next gain would come from a smaller or GPU-served model, not more concurrency.
+
+These latencies are assumptions, not measurements of the live services. The benchmark shows how well the orchestration overlaps waiting; it does not predict production response time. For real numbers, every `POST /research` response includes per-agent `seconds` and the total `research_seconds`.
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+18 tests run the real agents and orchestrator against in-memory fakes, with no API keys, Docker or network. They cover the concurrency guarantees (agents overlap, the event loop stays responsive, embedding requests are capped), caching, and failure handling: if one agent fails the other two still produce a briefing, the failure is reported in the response, and the partial result is not cached. CI runs them on Python 3.12 and 3.13.
 
 ## Quick start
 
@@ -111,8 +140,11 @@ app/
     tech.py           Tavily tech research + Neo4j TechSource nodes
     competitor.py     Tavily search + Ollama structured analysis
     synthesis.py      Graph RAG synthesis via Neo4j + pgvector + Gemini 2.5 Pro
+  orchestrator.py     Cache check, parallel agents, synthesis; shared by the API and MCP server
   api/
-    research.py       Orchestration endpoint
+    research.py       POST /research endpoint
 mcp_server.py         MCP tool server (stdio transport)
 docker-compose.yml    Postgres/pgvector, Neo4j, Redis, Ollama
+tests/                Unit tests and the in-memory fakes they run against
+benchmarks/           Orchestration benchmark
 ```

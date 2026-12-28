@@ -2,6 +2,7 @@
 # Researches the company's technology stack, products, and engineering capabilities.
 # Runs two different Tavily queries to broaden coverage, stores TechSource nodes in Neo4j.
 
+import asyncio
 import os
 from tavily import TavilyClient
 from app.agents.base import BaseAgent
@@ -14,17 +15,21 @@ class TechAgent(BaseAgent):
 
         client = TavilyClient(api_key=os.getenv("TAVILY_API_KEY"))
 
-        all_results = []
-
         # Two queries cover different angles of the same topic.
         # A single broad query might miss engineering-focused content, and vice versa.
-        for query in [
+        queries = [
             f"{self.company} technology stack engineering products",
             f"{self.company} software platform AI capabilities"
-        ]:
-            # max_results=5 per query × 2 queries = up to 10 raw results.
-            # We cap at 8 below to avoid embedding too many redundant chunks.
-            resp = client.search(query=query, max_results=5)
+        ]
+        # client.search() is a blocking call, so each one runs in a worker thread via
+        # asyncio.to_thread, and gather sends both queries at the same time.
+        # max_results=5 per query x 2 queries = up to 10 raw results.
+        # We cap at 8 below to avoid embedding too many redundant chunks.
+        responses = await asyncio.gather(*[
+            asyncio.to_thread(client.search, query=q, max_results=5) for q in queries
+        ])
+        all_results = []
+        for resp in responses:
             # extend() appends each element of the new list to all_results in place.
             all_results.extend(resp.get("results", []))
 

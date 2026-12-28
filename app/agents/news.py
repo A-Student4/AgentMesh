@@ -2,6 +2,7 @@
 # Searches for recent news about the company, stores Article nodes in Neo4j,
 # and embeds article content into Postgres for later semantic retrieval.
 
+import asyncio
 import os
 from tavily import TavilyClient      # Tavily: search API built for LLM agents
 from app.agents.base import BaseAgent
@@ -14,11 +15,14 @@ class NewsAgent(BaseAgent):
     async def run(self) -> dict:
         print(f"[News] Searching {self.company}")
 
-        # TavilyClient is synchronous (no async methods) so no await here.
+        # TavilyClient is synchronous: client.search() blocks until the HTTP response
+        # arrives. Called directly it would freeze the event loop and stop the other
+        # agents running, so it goes through asyncio.to_thread (see below).
         # Instantiated per-run so the API key is always read fresh from the environment.
         client = TavilyClient(api_key=os.getenv("TAVILY_API_KEY"))
 
-        response = client.search(
+        response = await asyncio.to_thread(
+            client.search,
             query=f"{self.company} company news 2025 2026",
             # max_results=8: fetch 8 articles. More articles = richer knowledge graph,
             # but also more Gemini embedding calls = higher cost.
