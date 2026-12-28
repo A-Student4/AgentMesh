@@ -75,7 +75,25 @@ The first version of this project awaited nothing that actually yielded: every S
 
 That is a 2.15x shorter research stage (15.53 s to 7.22 s), and it now costs the same as the slowest single agent. The ceiling is the local LLM call: no amount of orchestration makes the stage faster than its slowest agent, so the next gain would come from a smaller or GPU-served model, not more concurrency.
 
-These latencies are assumptions, not measurements of the live services. The benchmark shows how well the orchestration overlaps waiting; it does not predict production response time. For real numbers, every `POST /research` response includes per-agent `seconds` and the total `research_seconds`.
+Those latencies are assumptions, so the same comparison was repeated against the live services.
+
+### Against the live APIs
+
+`python -m benchmarks.bench_live --rounds 3 --pause 20` makes real Tavily searches and real Gemini embedding calls for the news and tech agents. PostgreSQL and Neo4j are replaced by in-memory fakes, and the competitor agent is left out because it needs a local Ollama model. Each round uses a different company. Run on 28 December 2026 from a laptop on a home connection, seconds:
+
+| News + tech agents | Before (`fd60958`) | After (`f80b273`) |
+| --- | --- | --- |
+| Round 1, one after another / `gather` | 8.32 / 7.88 | 4.63 / 1.98 |
+| Round 2, one after another / `gather` | 7.93 / 7.87 | 3.68 / 3.40 |
+| Round 3, one after another / `gather` | 7.75 / 7.87 | 6.47 / 2.08 |
+| Median, one after another | 7.93 | 4.63 |
+| Median, `asyncio.gather` | 7.87 | **2.08** |
+
+Before the fix `gather` bought nothing on the real services either (1.01x). After it the median request is 3.8x shorter (7.87 s to 2.08 s).
+
+How far to trust this: it is three rounds per version, the two versions ran a few minutes apart, and live latency varies (round 2 after the fix took 3.40 s). The direction and rough size are clear; the second decimal place is not. The old commit was run with one change, the embedding model name, because the model it used has since been retired by Google.
+
+Every `POST /research` response also includes per-agent `seconds` and the total `research_seconds`.
 
 ## Tests
 
