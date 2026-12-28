@@ -29,7 +29,7 @@ async def test_store_chunks_keeps_text_and_embedding_paired(monkeypatch, pool, d
     install_fake_sdks(monkeypatch.setattr)
     # Embedding encodes the text length, so a mix-up between rows would show.
     monkeypatch.setattr(genai, "embed_content",
-                        lambda model, content, task_type: {"embedding": [float(len(content))]})
+                        lambda model, content, task_type, **_: {"embedding": [float(len(content))]})
     texts = ["a" * 30, "b" * 40, "c" * 50, "d" * 60, "e" * 70]
 
     await NewsAgent(pool, driver, "Acme").store_chunks(texts, "news")
