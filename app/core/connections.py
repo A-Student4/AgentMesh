@@ -44,9 +44,9 @@ async def init_postgres(pool):
                 company   TEXT NOT NULL,         -- company name this chunk belongs to
                 agent     TEXT NOT NULL,         -- which agent produced it: news/tech/competitor
                 content   TEXT NOT NULL,         -- the raw text that was embedded
-                embedding vector(768)            -- 768-dim vector from Gemini text-embedding-004
+                embedding vector(768)            -- 768-dim Gemini embedding (see core/embeddings.py)
             )""")
-        # 768 is the exact output dimension of text-embedding-004.
+        # 768 is the dimension requested in core/embeddings.py (EMBED_DIM).
         # If you switch embedding models, this number must match their output size.
     print("Postgres ready")
 

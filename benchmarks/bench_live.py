@@ -40,7 +40,7 @@ async def timed(agent) -> float:
     return time.perf_counter() - start
 
 
-async def one_round(company: str, parallel_first: bool) -> dict:
+async def one_round(company: str, parallel_first: bool, pause: float = 0.0) -> dict:
     def make():
         pool, driver = FakePool(), FakeDriver()
         return [cls(pool, driver, company) for cls in AGENTS.values()]
@@ -58,10 +58,13 @@ async def one_round(company: str, parallel_first: bool) -> dict:
     # Alternate which mode goes first, so neither always gets the warmer connection.
     if parallel_first:
         parallel = await run_parallel()
+        await asyncio.sleep(pause)
         sequential, per_agent = await run_sequential()
     else:
         sequential, per_agent = await run_sequential()
+        await asyncio.sleep(pause)
         parallel = await run_parallel()
+    await asyncio.sleep(pause)
     return {"company": company, "sequential": sequential, "parallel": parallel,
             **{f"agent_{n}": s for n, s in zip(AGENTS, per_agent)}}
 
@@ -69,6 +72,8 @@ async def one_round(company: str, parallel_first: bool) -> dict:
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--pause", type=float, default=0.0,
+                        help="seconds to wait between timed runs (not timed), to stay under API rate limits")
     parser.add_argument("--dry-run", action="store_true", help="simulated SDKs, no keys or network")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
@@ -78,7 +83,7 @@ def main():
 
     real_print, builtins.print = print, (lambda *a, **k: None)   # silence agent logging
     try:
-        rounds = [asyncio.run(one_round(COMPANIES[i % len(COMPANIES)], parallel_first=bool(i % 2)))
+        rounds = [asyncio.run(one_round(COMPANIES[i % len(COMPANIES)], parallel_first=bool(i % 2), pause=args.pause))
                   for i in range(args.rounds)]
     finally:
         builtins.print = real_print

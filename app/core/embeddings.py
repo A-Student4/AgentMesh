@@ -1,5 +1,5 @@
 # app/core/embeddings.py
-# Converts text into numerical vectors using Gemini text-embedding-004.
+# Converts text into numerical vectors using a Gemini embedding model.
 # Vectors are stored in Postgres and used to find semantically similar chunks at query time.
 
 import asyncio
@@ -13,9 +13,15 @@ load_dotenv()
 # All subsequent genai calls in this process reuse this key automatically.
 genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
 
+# Google retired text-embedding-004 (the API now answers 404 for it). Its successor,
+# gemini-embedding-001, returns 3072 floats by default but can be asked for fewer.
+# We ask for 768 so the vectors still fit the vector(768) column in Postgres.
+EMBED_MODEL = os.getenv("EMBED_MODEL", "models/gemini-embedding-001")
+EMBED_DIM = 768
+
 
 async def embed_text(text: str) -> list[float]:
-    # Truncate to 8000 chars. text-embedding-004 has an ~8192 token limit.
+    # Truncate to 8000 chars. the embedding model has a token limit.
     # Truncating to chars is an approximation (1 token ≈ 4 chars), but prevents
     # hard API errors on very long documents. Slightly overshoots the token limit
     # in edge cases but is safe enough for research text.
@@ -26,7 +32,8 @@ async def embed_text(text: str) -> list[float]:
     # make progress. asyncio.to_thread runs it in a worker thread and lets us await it.
     result = await asyncio.to_thread(
         genai.embed_content,
-        model="models/text-embedding-004",  # current best Gemini embedding model
+        model=EMBED_MODEL,
+        output_dimensionality=EMBED_DIM,
         content=text,
         task_type="RETRIEVAL_DOCUMENT"
         # RETRIEVAL_DOCUMENT: Gemini was fine-tuned so DOCUMENT vectors are positioned
@@ -45,7 +52,8 @@ async def embed_query(text: str) -> list[float]:
 
     result = await asyncio.to_thread(
         genai.embed_content,
-        model="models/text-embedding-004",
+        model=EMBED_MODEL,
+        output_dimensionality=EMBED_DIM,
         content=text,
         task_type="RETRIEVAL_QUERY"
         # RETRIEVAL_QUERY: the opposite role to RETRIEVAL_DOCUMENT.

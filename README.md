@@ -132,7 +132,7 @@ curl -X POST http://localhost:8000/research \
 app/
   core/
     connections.py    DB connection pools (Postgres, Neo4j, Redis)
-    embeddings.py     Gemini text-embedding-004 wrapper (DOCUMENT + QUERY task types)
+    embeddings.py     Gemini embedding wrapper (DOCUMENT + QUERY task types)
     cache.py          Redis TTL cache helpers
   agents/
     base.py           Abstract BaseAgent with shared store_chunks() and merge_company_node()

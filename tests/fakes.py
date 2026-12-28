@@ -162,11 +162,11 @@ def install_fake_sdks(patch, latency: Latency = Latency(), fail: set[str] = froz
         with log.track("ollama", latency.ollama):
             return {"message": {"content": "1) Rival A\n2) Differentiator\n3) Strong market position."}}
 
-    def fake_embed_content(model, content, task_type):
+    def fake_embed_content(model, content, task_type, output_dimensionality=768):
         if "embed" in fail:
             raise RuntimeError("embedding API down")
         with log.track("embed", latency.embed):
-            return {"embedding": [0.0] * 768}
+            return {"embedding": [0.0] * output_dimensionality}
 
     class FakeResponse:
         text = json.dumps(BRIEFING)

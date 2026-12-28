@@ -8,7 +8,7 @@ neo4j==5.20.0          # Official Neo4j driver; speaks Bolt protocol, handles se
 redis[asyncio]==5.0.4  # Async Redis client; [asyncio] extra adds await support for all operations
 httpx==0.27.2          # Async HTTP client used internally by several SDKs
 tavily-python==0.3.3   # Search API built for AI agents; returns clean extracted text, not raw HTML
-google-generativeai==0.7.2  # Gemini SDK: embeddings via text-embedding-004, generation via Gemini 2.5 Pro
+google-generativeai==0.7.2  # Gemini SDK: embeddings via gemini-embedding-001, generation via Gemini 2.5 Pro
 ollama==0.2.1          # Python wrapper around the local Ollama HTTP server; exposes ollama.chat()
 pgvector==0.2.5        # Registers the vector type with asyncpg so Python lists become DB vectors
 python-dotenv==1.0.1   # Loads .env file into os.environ so os.getenv() works for all secrets
